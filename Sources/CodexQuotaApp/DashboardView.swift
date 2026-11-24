@@ -8,6 +8,7 @@ final class DashboardViewModel: ObservableObject {
     @Published var error: String?
     @Published var refreshing = false
     @Published var showsModelRankings = false
+    @Published var showsDeviceRankings = false
     @Published var panelHeight: CGFloat = 720
     @Published var fetchedAt: Date?
     @Published var nextRefreshAt: Date?
@@ -17,7 +18,14 @@ final class DashboardViewModel: ObservableObject {
     var quit: () -> Void = {}
     var navigationChanged: () -> Void = {}
     func showOverview() {
-        guard showsModelRankings else { return }
+        guard showsModelRankings || showsDeviceRankings else { return }
+        showsModelRankings = false
+        showsDeviceRankings = false
+        navigationChanged()
+    }
+
+    func showDevices() {
+        showsDeviceRankings = true
         showsModelRankings = false
         navigationChanged()
     }
@@ -25,6 +33,7 @@ final class DashboardViewModel: ObservableObject {
     func showRankings() {
         guard !showsModelRankings else { return }
         showsModelRankings = true
+        showsDeviceRankings = false
         navigationChanged()
     }
 }
@@ -49,8 +58,8 @@ struct DashboardView: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            if model.showsModelRankings {
-                rankingCard(now: context.date)
+            if model.showsModelRankings || model.showsDeviceRankings {
+                rankingCard(now: context.date, devices: model.showsDeviceRankings)
             } else {
                 ScrollView { card(now: context.date) }.frame(maxHeight: .infinity)
             }
@@ -171,6 +180,11 @@ struct DashboardView: View {
                     .font(.system(size: 11, weight: .medium)).padding(11)
             }.buttonStyle(ControlCenterButtonStyle())
 
+            Button(action: model.showDevices) {
+                HStack { Label("当前周期设备消耗榜", systemImage: "desktopcomputer"); Spacer(); Image(systemName: "chevron.right") }
+                    .font(.system(size: 11, weight: .medium)).padding(11)
+            }.buttonStyle(ControlCenterButtonStyle())
+
             HStack(spacing: 8) {
                 Button(action: model.refresh) {
                     Label(model.refreshing ? "刷新中…" : "刷新看板", systemImage: "arrow.clockwise")
@@ -197,10 +211,12 @@ struct DashboardView: View {
         .foregroundColor(ink)
     }
 
-    private func rankingCard(now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private func rankingCard(now: Date, devices: Bool = false) -> some View {
+        let summary = devices ? model.dashboard?.device_rankings?.summary : model.dashboard?.model_rankings
+        let deviceRows = model.dashboard?.device_rankings?.devices ?? []
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Text("模型消耗榜").font(.system(size: 16, weight: .semibold))
+                Text(devices ? "设备消耗榜" : "模型消耗榜").font(.system(size: 16, weight: .semibold))
                 Spacer(minLength: 0)
                 Button(action: model.refresh) {
                     Image(systemName: "arrow.clockwise")
@@ -208,10 +224,10 @@ struct DashboardView: View {
                         .foregroundColor(blue).frame(width: 34, height: 34)
                 }
                 .disabled(model.refreshing).buttonStyle(ControlCenterButtonStyle())
-                .accessibilityLabel("刷新模型消耗榜")
+                .accessibilityLabel(devices ? "刷新设备消耗榜" : "刷新模型消耗榜")
             }.fixedSize(horizontal: false, vertical: true)
 
-            if let rankings = model.dashboard?.model_rankings, rankings.isCurrent(at: now) {
+            if let rankings = summary, rankings.isCurrent(at: now) {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
                         Text("本周期总消耗")
@@ -227,7 +243,7 @@ struct DashboardView: View {
                         .font(.system(size: 9)).foregroundColor(muted)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(12).module()
 
-                if rankings.models.isEmpty {
+                if devices ? deviceRows.isEmpty : rankings.models.isEmpty {
                     Text("当前周期暂无已采集记录")
                         .font(.system(size: 12)).foregroundColor(muted)
                         .frame(maxWidth: .infinity).padding(.vertical, 20).module()
@@ -235,8 +251,14 @@ struct DashboardView: View {
                 } else {
                     ScrollView {
                         VStack(spacing: 8) {
+                            if devices {
+                                ForEach(Array(deviceRows.enumerated()), id: \.element.id) { index, item in
+                                    deviceRow(item, index: index)
+                                }
+                            } else {
                             ForEach(Array(rankings.models.enumerated()), id: \.element.id) { index, item in
                                 rankingRow(item, index: index)
+                            }
                             }
                         }
                         .fixedSize(horizontal: false, vertical: true)
@@ -261,7 +283,7 @@ struct DashboardView: View {
                     .font(.system(size: 10)).foregroundColor(.orange)
             }
             VStack(spacing: 6) {
-                Text("API 等价估值 · 生图次数与图片输出估值单独统计")
+                Text(devices ? "重复日志归首次上传设备 · 估值含生图输出" : "API 等价估值 · 生图次数与图片输出估值单独统计")
                     .font(.system(size: 9)).foregroundColor(muted)
                 Button(action: model.showOverview) {
                     Label("返回用量总览", systemImage: "arrow.left")
@@ -274,6 +296,32 @@ struct DashboardView: View {
                 .accessibilityHint("返回额度、今日 Tokens 和设备估值")
             }.fixedSize(horizontal: false, vertical: true)
         }.padding(14).frame(maxHeight: .infinity, alignment: .top).foregroundColor(ink)
+    }
+
+    private func deviceRow(_ item: SheetsDashboard.DeviceUsage, index: Int) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text("\(index + 1)").foregroundColor(blue)
+                Text(item.name).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                if item.id == model.dashboard?.current_device_id {
+                    Text("本机").font(.system(size: 9)).foregroundColor(blue)
+                }
+            }.font(.system(size: 12, weight: .semibold))
+            HStack {
+                Text("\(tokens(item.total_tokens)) Tokens").font(.system(size: 18, weight: .semibold, design: .rounded))
+                Spacer()
+                Text(String(format: "%.1f%%", item.share * 100)).font(.system(size: 11)).foregroundColor(muted)
+            }
+            ProgressView(value: min(1, max(0, item.share))).tint(blue)
+            HStack {
+                Text("本周期估值")
+                Spacer()
+                Text(item.cost.map { String(format: "$%.2f", $0) } ?? "待计价")
+            }.font(.system(size: 11)).foregroundColor(muted)
+            if item.image_count > 0 { Text("成功生图 \(item.image_count) 次").font(.system(size: 10)).foregroundColor(muted) }
+            Text("设备 \(item.id.prefix(8))").font(.system(size: 9)).foregroundColor(muted)
+        }.padding(12).module()
     }
 
     private func rankingRow(_ item: SheetsDashboard.ModelUsage, index: Int) -> some View {

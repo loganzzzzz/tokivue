@@ -27,6 +27,7 @@ if let previewIndex = CommandLine.arguments.firstIndex(of: "--render-dashboard-p
             _ = NSApplication.shared
             let model = DashboardViewModel()
             model.showsModelRankings = CommandLine.arguments.contains("--rankings")
+            model.showsDeviceRankings = CommandLine.arguments.contains("--devices")
             let client = SheetsDashboardClient()
             defer { client.stop() }
             if let cache = client.cached() {

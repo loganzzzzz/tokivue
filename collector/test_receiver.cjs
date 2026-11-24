@@ -268,3 +268,16 @@ const health=send({...body,events:[],snapshots:[]}).dashboard.price_update_statu
 assert.equal(health.enabled,true);assert.equal(health.last_success,'2026-11-19T03:00:00Z');assert.equal(health.last_error,'HTTP 503');
 assert.equal(send({...body,secret:'wrong',events:[],snapshots:[]}).dashboard,undefined);
 console.log('Authenticated auto-pricing status checks passed.');
+const da=row('da','gpt-6.2-astra','2026-11-18T11:00:00Z');da[2]='a';
+const db=row('db','gpt-6-luna','2026-11-18T11:00:00Z');db[2]='b';
+const late=row('late','gpt-6.2-astra','2026-11-18T12:01:00Z');late[2]='a';
+const dm=new Map([['a',{name:'Same'}],['b',{name:'Same'}],['idle',{name:'Idle'}]]);
+const dr=context.deviceRankings_([da,db,late],[],priceMap,officialFast,new Map(),dm,ranked);
+assert.equal(dr.devices.length,3);assert.equal(dr.total_tokens,2200000);assert.equal(dr.devices.find(d=>d.device_id==='b').cost,0);assert.equal(dr.devices.find(d=>d.device_id==='idle').total_tokens,0);assert.equal(dr.devices[0].share,.5);
+const gap=context.deviceRankings_([da,db],[],new Map(),officialFast,new Map(),dm,ranked);
+assert.equal(gap.devices.find(d=>d.device_id==='a').cost,null);assert.equal(gap.devices.find(d=>d.device_id==='b').cost,0);
+assert.equal(context.deviceRankings_([da],[],priceMap,officialFast,new Map(),dm,{...ranked,period_available:false}).devices.length,0);
+const ir=['img','account','a','2026-11-18T11:00:00Z','','imagegen','completed','unavailable',1024,1024];
+const di=context.deviceRankings_([da],[ir],priceMap,officialFast,new Map(),dm,ranked);
+assert.equal(di.total_tokens,1100000);assert.equal(di.devices[0].image_count,1);assert.ok(di.devices[0].cost>dr.devices[0].cost);
+console.log('Device ranking period, attribution, name collision, zero usage, exclusions, price gaps and images passed.');

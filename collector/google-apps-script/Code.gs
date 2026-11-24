@@ -273,6 +273,7 @@ function getDashboardData(currentDeviceId = null) {
     total_cost:(!events.length && !imageRows.length) || totalMissing ? null : totalCost,
     image_stats:imageStats,
     model_rankings:modelRankings,
+    device_rankings:deviceRankings_(events,imageRows,prices,fastPrices,tiers,devices,modelRankings),
     price_update_status:{
       enabled:PropertiesService.getScriptProperties().getProperty('TOKIVUE_AUTO_PRICING_ENABLED')==='true',
       last_success:PropertiesService.getScriptProperties().getProperty('TOKIVUE_PRICE_LAST_SUCCESS') || null,
@@ -501,3 +502,33 @@ function writeModelRankings_(sheet,data) {
 }
 
 function excludedCostModel_(model) { return EXCLUDED_COST_MODELS.has(model) || /^gpt-[0-9.]+-luna(?:-|$)/.test(model); }
+
+
+function deviceRankings_(events,images,prices,fastPrices,tiers,metadata,period) {
+  const {models,...window}=period;
+  if(!period.period_available)return {...window,total_tokens:0,devices:[]};
+  const start=Date.parse(period.from),end=Date.parse(period.window_end),until=Date.parse(period.to);
+  const within=r=>{const t=Date.parse(r[3]);return Number.isFinite(t)&&t>=start&&t<end&&t<=until;};
+  const grouped=new Map();
+  function device(id) {
+    if(!grouped.has(id))grouped.set(id,{device_id:id,name:metadata.get(id)?.name||'未命名设备',observed_at:metadata.get(id)?.observed_at||null,total_tokens:0,cost:0,extra_cost:0,image_count:0,missing_prices:0});
+    return grouped.get(id);
+  }
+  metadata.forEach((_,id)=>device(id));
+  for(const r of events) {
+    if(!within(r))continue;
+    const d=device(r[2]),estimate=eventEstimate_(r,prices,fastPrices,tiers);
+    d.total_tokens+=r[11];
+    if(estimate.cost===null)d.missing_prices++;
+    else {d.cost+=estimate.cost;d.extra_cost+=estimate.extra;}
+  }
+  for(const r of images) {
+    if(!within(r))continue;
+    const d=device(r[2]),estimate=imageOutputEstimate_(r[8],r[9]);d.image_count++;
+    if(estimate)d.cost+=estimate.cost;else d.missing_prices++;
+  }
+  const devices=[...grouped.values()].sort((a,b)=>b.total_tokens-a.total_tokens||a.device_id.localeCompare(b.device_id));
+  const total=devices.reduce((n,d)=>n+d.total_tokens,0);
+  devices.forEach(d=>{d.share=total?d.total_tokens/total:0;if(d.missing_prices)d.cost=null;});
+  return {...window,total_tokens:total,devices};
+}

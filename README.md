@@ -28,13 +28,18 @@ Tokivue 将本地用量采集器、Google Sheets 汇总接收端和 macOS 原生
 
 <img src="docs/images/sheets-dashboard.png" alt="Google Sheets 浅色用量看板布局示意，使用虚构示例数据" width="500" />
 
-## 0.4 新功能
+## 0.5 新功能
 
 - **自动检查官网价格**：云端约每 6 小时检查 Standard/Fast 价格，加入新模型并记录变更，保护手动改价。
+- **当前周期设备排行**：按设备汇总本周期 Tokens、占比和估值，标记本机；重复日志归首次上传设备，生图输出估值计入金额但不计入 Tokens。设备名相同仍按设备 ID 区分。
 - **当前周期模型排行**：跟随账号当前周额度重置周期，跨设备去重，按总 Tokens 排序，展示模型占比与估值。
 - **Fast 额外估值**：读取可确认的日志档位，显示加速 Tokens 与相对 Standard 的额外金额；历史记录按 Standard 估算，不补录历史 Fast。
 
 需要一次云端升级及 Google 授权，详见 [0.4 升级与启用指南](docs/UPGRADE-0.4.md)。仅更新 GitHub 代码不会自动开启你私有表格的触发器。升级顺序：接收端 → Mac 界面 → 各设备采集器。
+
+### 设备排行示意
+
+<img src="docs/images/device-rankings.png" alt="当前周期设备消耗排行，虚构示例数据" width="344" />
 
 ### 模型周榜示意
 

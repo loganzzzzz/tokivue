@@ -38,6 +38,30 @@ public struct SheetsDashboard: Codable, Equatable, Sendable {
         public let total_tokens: Int64
         public let models: [ModelUsage]
     }
+    public struct DeviceUsage: Codable, Equatable, Sendable, Identifiable {
+        public var id: String { device_id }
+        public let device_id: String
+        public let name: String
+        public let observed_at: String?
+        public let total_tokens: Int64
+        public let share: Double
+        public let cost: Double?
+        public let extra_cost: Double?
+        public let image_count: Int
+    }
+    public struct DeviceRankings: Codable, Equatable, Sendable {
+        public let period_kind: String?
+        public let period_available: Bool?
+        public let window_end: String?
+        public let from: String
+        public let to: String
+        public let total_tokens: Int64
+        public let devices: [DeviceUsage]
+        public var summary: ModelRankings {
+            ModelRankings(period_kind: period_kind, period_available: period_available,
+                          window_end: window_end, from: from, to: to, total_tokens: total_tokens, models: [])
+        }
+    }
     public struct ImageStats: Codable, Equatable, Sendable {
         public let today_success: Int
         public let total_success: Int
@@ -71,6 +95,7 @@ public struct SheetsDashboard: Codable, Equatable, Sendable {
     public let devices: [Device]?
     public let image_stats: ImageStats?
     public let model_rankings: ModelRankings?
+    public let device_rankings: DeviceRankings?
 
     public var observedDate: Date? {
         guard let observed_at else { return nil }
