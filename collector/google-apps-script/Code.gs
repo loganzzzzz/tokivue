@@ -159,6 +159,7 @@ function uniqueRows_(sheet, rows) {
 
 function doPost(e) {
   let lock;
+  let authenticated=false;
   try {
     if (!e || !e.postData || e.postData.contents.length > 1000000) throw new Error('invalid payload');
     const input = JSON.parse(e.postData.contents);
@@ -167,6 +168,7 @@ function doPost(e) {
     if (!secret || input.secret !== secret || input.account_key !== props.getProperty('ACCOUNT_KEY')) {
       return json_({ok:false,error:'unauthorized'});
     }
+    authenticated=true;
     if (input.version !== 1 || !Array.isArray(input.events) || !Array.isArray(input.snapshots) ||
         input.events.length > 300 || input.snapshots.length > 10 ||
         (input.image_events !== undefined && (!Array.isArray(input.image_events) || input.image_events.length>100))) throw new Error('invalid batch');
@@ -201,7 +203,11 @@ function doPost(e) {
       return [id_(row.id),account,device,timestamp,Utilities.formatDate(new Date(timestamp),'Asia/Shanghai','yyyy-MM-dd'),
         'imagegen','completed','unavailable',width,height];
     });
-    lock = LockService.getScriptLock(); lock.waitLock(25000);
+    // Dashboard polling is read-only: do not rewrite the Sheet or block uploads.
+    if(!eventRows.length && !snapshotRows.length && !imageRows.length) {
+      return json_({ok:true,pricing_schema:2,ack_ids:[],dashboard:getDashboardData(device)});
+    }
+    lock = LockService.getScriptLock(); lock.waitLock(60000);
     const ss = SpreadsheetApp.openById(props.getProperty('SPREADSHEET_ID'));
     // Both tables use persistent IDs: partial writes and lost HTTP responses are safe to retry.
     uniqueRows_(ss.getSheetByName('TokenEvents'),eventRows);
@@ -212,8 +218,8 @@ function doPost(e) {
     SpreadsheetApp.flush();
     // Only the authenticated account's upload clients receive this aggregate; GET stays non-sensitive.
     return json_({ok:true,pricing_schema:2,ack_ids:[...eventRows,...snapshotRows,...imageRows].map(row=>row[0]),dashboard});
-  } catch (_) {
-    return json_({ok:false,error:'ingest_failed'});
+  } catch (error) {
+    return json_({ok:false,error:'ingest_failed',detail:authenticated ? String(error.message).slice(0,180):undefined});
   } finally { if (lock && lock.hasLock()) lock.releaseLock(); }
 }
 

@@ -128,7 +128,7 @@ console.log('Receiver checks passed: authentication, idempotency, partial-write 
 // Shared dashboard must stay on its selected device when another device uploads.
 const overviewCells={'K23':'device-456'};
 tables['用量看板']={getRange:range=>({getValue:()=>overviewCells[range],setValue:value=>{overviewCells[range]=value;},setValues:values=>{overviewCells[range]=values;}})};
-const response=send({...body,events:[],snapshots:[]});
+const response=send({...body,events:[event],snapshots:[]});
 assert.equal(response.ok,true);
 assert.equal(response.dashboard.current_device_id,device);
 assert.ok(Math.abs(response.dashboard.current_device_window_cost-0.000228)<1e-10);
@@ -281,3 +281,12 @@ const ir=['img','account','a','2026-11-18T11:00:00Z','','imagegen','completed','
 const di=context.deviceRankings_([da],[ir],priceMap,officialFast,new Map(),dm,ranked);
 assert.equal(di.total_tokens,1100000);assert.equal(di.devices[0].image_count,1);assert.ok(di.devices[0].cost>dr.devices[0].cost);
 console.log('Device ranking period, attribution, name collision, zero usage, exclusions, price gaps and images passed.');
+
+const previousRefresh=context.refreshOverview_,previousLock=context.LockService.getScriptLock;
+context.refreshOverview_=()=>{throw new Error('Read must not render the Sheet');};
+context.LockService.getScriptLock=()=>{throw new Error('Read must not acquire upload lock');};
+assert.equal(send({...body,events:[],snapshots:[],image_events:[]}).ok,true);
+context.refreshOverview_=previousRefresh;context.LockService.getScriptLock=previousLock;
+assert.equal(send({...body,events:[{...event,input_tokens:-1}]}).detail,'invalid token count');
+assert.equal(send({...body,secret:'wrong'}).detail,undefined);
+console.log('Read-only polling avoids upload locks; diagnostics require authentication.');
