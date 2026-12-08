@@ -434,7 +434,7 @@ def upload(db, config):
                    'events': [json.loads(r[1]) for r in events], 'snapshots': [json.loads(r[1]) for r in snapshots],
                    'image_events': [json.loads(r[1]) for r in images]}
         request = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={'Content-Type': 'application/json'})
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with urllib.request.urlopen(request, timeout=180) as response:
             ack = json.load(response)
         if any(e.get('service_tier', 'unknown') != 'unknown' for e in payload['events']) and ack.get('pricing_schema') != 2:
             raise RuntimeError('Receiver upgrade required for service-tier metadata; data retained for retry')
