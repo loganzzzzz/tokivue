@@ -48,6 +48,7 @@ Mac 弹窗点击“当前周期模型消耗榜”，或在 Sheet 打开“模型
 
 - Fast 只使用 `FastPrices` 的独立单价，由官网 Fast 表同步输入、缓存读取、输出和缓存写入价格；不按 Standard 固定倍数推算。缺少模型 Fast 价格时标记待计价。自定义价格仍按手动覆盖规则保留。
 - 0.5.1 起 Ultrafast 从官网独立同步到 `UltrafastPrices`，自动发现新模型并保护手动改价。升级云端后运行一次 `autoUpdateModelPrices()` 初始化，不必重建已有触发器。未初始化该表的旧部署仍使用旧版已核实倍率；初始化后按当前表价重算，不按促销生效日分段结算。缺少单价时保留 Tokens、说明缺价档位，不套用其他模型倍率。
+- GPT-6.3 Astra 的[官方模型说明](https://developers.openai.com/api/docs/models/gpt-6.3-astra)明确不支持 Ultrafast。日志中的这类请求按 Standard 估算，不计加速费和 Ultrafast Tokens。北京时间 2026-12-17 及以前的记录保留此口径，之后若有该模型独立的 Ultrafast 单价则采用表价。GPT-6.2 Sol 等支持 Ultrafast 的模型继续独立计价。
 - “加速额外估值” = 按档位计算的金额 − 同批 Tokens 按 Standard 计算的金额。它已包含在总估值内，不再重复相加；Tokens 本身也不乘倍率。
 - 历史 Fast 不补录，旧记录保持 Standard 暂估；只有升级后新增且能确认档位的事件才计算加速额外金额。无法确认档位的部分继续按 Standard 暂估，榜单以中性文字提示“历史记录按 Standard 估算”，并保留对应 Tokens 数量。
 

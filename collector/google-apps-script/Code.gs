@@ -449,6 +449,12 @@ function eventEstimate_(r,prices,fastPrices,tiers,ultrafastPrices=null) {
     return {cost,extra:cost===null?null:cost-base,excluded:false,unknown:false,reason:cost===null ? tier+' 价格缺失或 Token 明细不完整' : null};
   }
   if(tier==='ultrafast') {
+    // GPT-6.3 Astra does not support Ultrafast as of 2026-12-17.
+    // Preserve historical Standard estimates even if support is added later.
+    if(r[5]==='gpt-6.3-astra' && (Date.parse(r[3])<Date.parse('2026-12-17T16:00:00Z') ||
+        !ultrafastPrices || !ultrafastPrices.has(r[5]))) {
+      return {cost:base,extra:0,excluded:false,unknown:false,standardOverride:true};
+    }
     // Once the cloud table exists, only exact published/custom rates are used.
     if(ultrafastPrices!==null) {
       const cost=rowCost_(r,ultrafastPrices.get(r[5]));
@@ -483,7 +489,7 @@ function modelRankings_(events,prices,fastPrices,tiers,now,quota,ultrafastPrices
     const item=map.get(r[5]),estimate=eventEstimate_(r,prices,fastPrices,tiers,ultrafastPrices);
     item.total_tokens+=r[11];item.input_tokens+=r[6];item.output_tokens+=r[9];item.events++;
     if(tiers.get(r[0])==='fast')item.fast_tokens+=r[11];
-    if(tiers.get(r[0])==='ultrafast')item.ultrafast_tokens+=r[11];
+    if(!estimate.standardOverride && tiers.get(r[0])==='ultrafast')item.ultrafast_tokens+=r[11];
     if(estimate.unknown)item.unknown_tier_tokens+=r[11];
     if(estimate.cost===null){item.missing_prices++;item.pricing_note=estimate.reason || '价格待确认';}else {item.cost+=estimate.cost;item.extra_cost+=estimate.extra;}
   }

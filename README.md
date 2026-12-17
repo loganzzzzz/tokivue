@@ -128,7 +128,7 @@ Luna 与自动审核保留 Tokens，但默认排除美元估值。价格基准�
 
 **0.5.1 自动发现规则：** 每约 6 小时读取官方价格页，将精确模型 ID 和通过校验的短上下文单价写入 `Prices`、`FastPrices`、`UltrafastPrices`，不需要为新版本模型增加白名单。升级云端后运行一次 `autoUpdateModelPrices()` 初始化，既有触发器和 Windows 采集器无需重装。手动修改的单价保留，获取失败保留原表并记录错误。
 
-截至 2026-12-17，GPT-6.3 Astra 的 Standard/Fast 已公布并可自动计价；[官方模型说明](https://developers.openai.com/api/docs/models/gpt-6.3-astra)写明不支持 Ultrafast。如果日志仍记录该档位，Tokens 会计入统计，金额保持未知，排行榜说明具体缺价档位，不混入“历史记录按 Standard 估算”。自动更新不能推断未公布的价格或服务端实际结算档位。
+GPT-6.3 Astra 的[官方模型说明](https://developers.openai.com/api/docs/models/gpt-6.3-astra)明确不支持 Ultrafast。日志中的这类请求按 Standard 估算，不计加速费和 Ultrafast Tokens。北京时间 2026-12-17 及以前的记录保留此口径，之后若有该模型独立的 Ultrafast 单价则采用表价。GPT-6.2 Sol 等支持 Ultrafast 的模型继续独立计价。
 
 Ultrafast 自动表启用后替代旧版写在代码中的模型倍率，与另外两档一样按当前表价重算历史估值，不提供促销价格的历史分段结算。Luna、自动审核继续排除估值。
 

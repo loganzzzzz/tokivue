@@ -302,3 +302,19 @@ assert.equal(missingUltra.cost,null);assert.equal(missingUltra.unknown,false);as
 const missingRank=context.modelRankings_([futureRow],futureStandard,new Map(),futureTier,new Date('2026-11-18T12:00:00Z'),rankQuota,new Map());
 assert.equal(missingRank.models[0].unknown_tier_tokens,0);assert.match(missingRank.models[0].pricing_note,/Ultrafast/);
 console.log('Published Ultrafast prices support future models; missing tier pricing is not historical Standard.');
+
+const std63=new Map([['gpt-6.3-astra',['gpt-6.3-astra',8,.4,40,10]],['gpt-6.2-sol',['gpt-6.2-sol',2,.1,10,2.5]]]);
+const ultra62=new Map([['gpt-6.2-sol',['gpt-6.2-sol',6,.3,30,7.5]]]);
+const pair=['gpt-6.3-astra','gpt-6.2-sol'].map(m=>row(m,m,'2026-11-18T10:00:00Z'));
+const bothUltra=new Map(pair.map(r=>[r[0],'ultrafast']));
+const mixed=context.modelRankings_(pair,std63,new Map(),bothUltra,new Date('2026-11-18T12:00:00Z'),rankQuota,ultra62);
+const a63=mixed.models.find(m=>m.model==='gpt-6.3-astra'),s62=mixed.models.find(m=>m.model==='gpt-6.2-sol');
+assert.equal(a63.cost,context.rowCost_(pair[0],std63.get(a63.model)));
+assert.deepEqual([a63.extra_cost,a63.ultrafast_tokens,a63.unknown_tier_tokens,a63.pricing_note],[0,0,0,null]);
+assert.equal(s62.ultrafast_tokens,pair[1][11]);assert.ok(s62.extra_cost>0);
+assert.equal(s62.cost,context.rowCost_(pair[1],ultra62.get(s62.model)));
+ultra62.set(a63.model,[a63.model,32,1.6,160,40]);
+assert.equal(context.eventEstimate_(pair[0],std63,new Map(),bothUltra,ultra62).cost,a63.cost);
+const later63=[...pair[0]];later63[3]='2027-01-01T00:00:00Z';
+assert.equal(context.eventEstimate_(later63,std63,new Map(),bothUltra,ultra62).cost,4*a63.cost);
+console.log('6.3 Astra Standard override and independent 6.2 Sol Ultrafast passed.');
