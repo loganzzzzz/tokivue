@@ -70,3 +70,13 @@ console.log('Bounded transient retries and non-retryable schema failures passed.
 
 reset();sheets.FastPrices=new Sheet();ctx.enableAutoPricing();assert.deepEqual(plain(sheets.FastPrices.getRange(1,1,1,7).getValues()[0]),headers);assert.ok(sheets.FastPrices.getLastRow()>1);
 console.log("Partially created empty price tabs recover on retry.");
+
+// A future model is discovered from tables without a code allowlist.
+reset();document=fixture.replaceAll('gpt-6.2-astra','gpt-99-astra');ctx.enableAutoPricing();
+assert.equal(sheets.UltrafastPrices.getRange(2,1).getValues()[0][0],'gpt-99-astra');
+assert.equal(sheets.UltrafastPrices.getRange(2,2).getValues()[0][0],24);
+const ultraCount=sheets.UltrafastPrices.getLastRow();ctx.autoUpdateModelPrices();assert.equal(sheets.UltrafastPrices.getLastRow(),ultraCount);
+document=document.replaceAll('$24.00','$25.00');ctx.autoUpdateModelPrices();assert.equal(sheets.UltrafastPrices.getRange(2,2).getValues()[0][0],25);
+sheets.UltrafastPrices.getRange(2,2).setValues([[42]]);document=document.replaceAll('$25.00','$26.00');ctx.autoUpdateModelPrices();assert.equal(sheets.UltrafastPrices.getRange(2,2).getValues()[0][0],42);
+reset();document=fixture.replace('### Ultrafast pricing data','### Unknown pricing data');assert.throws(()=>ctx.enableAutoPricing());assert.equal(sheets.Prices.getLastRow(),1,'all tiers validate before any price writes');
+console.log('Future models and Ultrafast discovery, repricing, manual protection and schema failure passed.');

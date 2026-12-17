@@ -237,8 +237,10 @@ function getDashboardData(currentDeviceId = null) {
   const events = readRows_(ss.getSheetByName('TokenEvents'));
   const prices = new Map(readRows_(ss.getSheetByName('Prices')).map(r=>[r[0],r]));
   const fastPrices=new Map(readOptionalRows_(ss,'FastPrices').map(r=>[r[0],r]));
+  const ultrafastSheet=ss.getSheetByName('UltrafastPrices');
+  const ultrafastPrices=ultrafastSheet ? new Map(readRows_(ultrafastSheet).map(r=>[r[0],r])) : null;
   const tiers=new Map(readOptionalRows_(ss,'EventTiers').map(r=>[r[0],r[1]]));
-  const modelRankings=modelRankings_(events,prices,fastPrices,tiers,new Date(),quota);
+  const modelRankings=modelRankings_(events,prices,fastPrices,tiers,new Date(),quota,ultrafastPrices);
   let totalCost=0, windowCost=0, totalMissing=0, windowMissing=0;
   let deviceCost=0, deviceMissing=0, deviceWindowCost=0, deviceWindowMissing=0;
   const start = quota && quota.resets_at ? quota.resets_at*1000 - quota.duration_minutes*60000 : null;
@@ -260,7 +262,7 @@ function getDashboardData(currentDeviceId = null) {
   });
   events.forEach(r=> {
     if (excludedCostModel_(r[5])) return;
-    const estimate=eventEstimate_(r,prices,fastPrices,tiers);
+    const estimate=eventEstimate_(r,prices,fastPrices,tiers,ultrafastPrices);
     const inWindow = start !== null && Date.parse(r[3]) >= start && Date.parse(r[3]) < end;
     // Deduplicated events retain their first uploading device's attribution.
     const onDevice = currentDeviceId !== null && r[2] === currentDeviceId;
@@ -279,7 +281,7 @@ function getDashboardData(currentDeviceId = null) {
     total_cost:(!events.length && !imageRows.length) || totalMissing ? null : totalCost,
     image_stats:imageStats,
     model_rankings:modelRankings,
-    device_rankings:deviceRankings_(events,imageRows,prices,fastPrices,tiers,devices,modelRankings),
+    device_rankings:deviceRankings_(events,imageRows,prices,fastPrices,tiers,devices,modelRankings,ultrafastPrices),
     price_update_status:{
       enabled:PropertiesService.getScriptProperties().getProperty('TOKIVUE_AUTO_PRICING_ENABLED')==='true',
       last_success:PropertiesService.getScriptProperties().getProperty('TOKIVUE_PRICE_LAST_SUCCESS') || null,
@@ -435,29 +437,35 @@ function rowCost_(r,p) {
   return ((r[6]-r[7]-r[8])*p[1]+r[7]*p[2]+r[9]*p[3]+r[8]*(p[4]||0))/1e6;
 }
 
-function eventEstimate_(r,prices,fastPrices,tiers) {
+function eventEstimate_(r,prices,fastPrices,tiers,ultrafastPrices=null) {
   if(excludedCostModel_(r[5]))return {cost:0,extra:0,excluded:true,unknown:false};
   const base=rowCost_(r,prices.get(r[5]));
-  if(base===null)return {cost:null,extra:null,excluded:false,unknown:!tiers.has(r[0])};
+  if(base===null)return {cost:null,extra:null,excluded:false,unknown:!tiers.has(r[0]),reason:'Standard 价格缺失或 Token 明细不完整'};
   const tier=tiers.get(r[0]);
   if(tier==='standard')return {cost:base,extra:0,excluded:false,unknown:false};
   if(tier==='fast') {
     // Fast is independently priced; missing official/custom rates stay unpriced.
     const cost=rowCost_(r,fastPrices.get(r[5]));
-    return {cost,extra:cost===null?null:cost-base,excluded:false,unknown:cost===null};
+    return {cost,extra:cost===null?null:cost-base,excluded:false,unknown:false,reason:cost===null ? tier+' 价格缺失或 Token 明细不完整' : null};
   }
   if(tier==='ultrafast') {
+    // Once the cloud table exists, only exact published/custom rates are used.
+    if(ultrafastPrices!==null) {
+      const cost=rowCost_(r,ultrafastPrices.get(r[5]));
+      return {cost,extra:cost===null?null:cost-base,excluded:false,unknown:false,reason:cost===null?'Ultrafast 尚无可用单价':null};
+    }
+    // Compatibility for installations that have not enabled the new table yet.
     let multiplier=null;
     if(['gpt-6.2-astra','gpt-6.2-sol'].includes(r[5]))multiplier=Date.parse(r[3])<Date.parse('2027-03-01T08:00:00Z')?3:6;
     if(['gpt-6-astra','gpt-6.1-sol'].includes(r[5]))multiplier=6;
     const cost=multiplier===null?null:base*multiplier;
-    return {cost,extra:cost===null?null:cost-base,excluded:false,unknown:cost===null};
+    return {cost,extra:cost===null?null:cost-base,excluded:false,unknown:false,reason:cost===null ? tier+' 价格缺失或 Token 明细不完整' : null};
   }
   // Missing historical tier remains a disclosed Standard estimate, never invented Fast usage.
   return {cost:base,extra:0,excluded:false,unknown:true};
 }
 
-function modelRankings_(events,prices,fastPrices,tiers,now,quota) {
+function modelRankings_(events,prices,fastPrices,tiers,now,quota,ultrafastPrices=null) {
   const observed=now.getTime();
   const end=quota && quota.limit_id==='codex' && quota.duration_minutes===10080 &&
     typeof quota.resets_at==='number' && Number.isFinite(new Date(quota.resets_at*1000).getTime()) ? quota.resets_at*1000:null;
@@ -471,13 +479,13 @@ function modelRankings_(events,prices,fastPrices,tiers,now,quota) {
   const map=new Map();
   for(const r of events) {
     const time=Date.parse(r[3]);if(time<start||time>=end||time>observed||!Number.isFinite(time))continue;
-    if(!map.has(r[5]))map.set(r[5],{model:r[5],total_tokens:0,input_tokens:0,output_tokens:0,events:0,cost:0,extra_cost:0,fast_tokens:0,ultrafast_tokens:0,unknown_tier_tokens:0,excluded:excludedCostModel_(r[5]),missing_prices:0});
-    const item=map.get(r[5]),estimate=eventEstimate_(r,prices,fastPrices,tiers);
+    if(!map.has(r[5]))map.set(r[5],{model:r[5],total_tokens:0,input_tokens:0,output_tokens:0,events:0,cost:0,extra_cost:0,fast_tokens:0,ultrafast_tokens:0,unknown_tier_tokens:0,excluded:excludedCostModel_(r[5]),missing_prices:0,pricing_note:null});
+    const item=map.get(r[5]),estimate=eventEstimate_(r,prices,fastPrices,tiers,ultrafastPrices);
     item.total_tokens+=r[11];item.input_tokens+=r[6];item.output_tokens+=r[9];item.events++;
     if(tiers.get(r[0])==='fast')item.fast_tokens+=r[11];
     if(tiers.get(r[0])==='ultrafast')item.ultrafast_tokens+=r[11];
     if(estimate.unknown)item.unknown_tier_tokens+=r[11];
-    if(estimate.cost===null)item.missing_prices++;else {item.cost+=estimate.cost;item.extra_cost+=estimate.extra;}
+    if(estimate.cost===null){item.missing_prices++;item.pricing_note=estimate.reason || '价格待确认';}else {item.cost+=estimate.cost;item.extra_cost+=estimate.extra;}
   }
   const models=[...map.values()].sort((a,b)=>b.total_tokens-a.total_tokens||a.model.localeCompare(b.model));
   const total=models.reduce((n,r)=>n+r.total_tokens,0);
@@ -502,7 +510,7 @@ function writeModelRankings_(sheet,data) {
   sheet.getRange('A3:J3').merge().setValue(data.period_available ? '周期 '+Utilities.formatDate(new Date(data.from),'Asia/Shanghai','MM/dd HH:mm')+' 至 '+Utilities.formatDate(new Date(data.window_end),'Asia/Shanghai','MM/dd HH:mm')+' · 统计截至 '+Utilities.formatDate(new Date(data.to),'Asia/Shanghai','MM/dd HH:mm')+'（北京时间）':'等待当前周期额度快照；旧周期已结束或重置时间不可用');
   sheet.getRange(4,1,1,10).setValues([['排名','模型','总 Tokens','占比','输入 Tokens','输出 Tokens','Fast Tokens','Ultrafast Tokens','估值 USD','加速额外估值 USD']]).setFontWeight('bold').setBackground('#e8eef8');
   if(sheet.getLastRow()>4)sheet.getRange(5,1,sheet.getLastRow()-4,10).clearContent();
-  const rows=data.models.map((r,i)=>[i+1,r.model,r.total_tokens,r.share,r.input_tokens,r.output_tokens,r.fast_tokens,r.ultrafast_tokens,r.excluded?'已排除':r.cost===null?'待计价':r.cost,r.excluded?'已排除':r.extra_cost===null?'待计价':r.extra_cost]);
+  const rows=data.models.map((r,i)=>[i+1,r.model,r.total_tokens,r.share,r.input_tokens,r.output_tokens,r.fast_tokens,r.ultrafast_tokens,r.excluded?'已排除':r.cost===null?'待计价：'+(r.pricing_note||'价格待确认'):r.cost,r.excluded?'已排除':r.extra_cost===null?'待计价':r.extra_cost]);
   if(rows.length)sheet.getRange(5,1,rows.length,10).setValues(rows);
   sheet.setFrozenRows(4);sheet.setColumnWidth(2,190);sheet.setColumnWidths(3,8,150);sheet.getRange('C5:C').setNumberFormat('#,##0');sheet.getRange('D5:D').setNumberFormat('0.0%');sheet.getRange('E5:H').setNumberFormat('#,##0');sheet.getRange('I5:J').setNumberFormat('$0.00');
 }
@@ -510,7 +518,7 @@ function writeModelRankings_(sheet,data) {
 function excludedCostModel_(model) { return EXCLUDED_COST_MODELS.has(model) || /^gpt-[0-9.]+-luna(?:-|$)/.test(model); }
 
 
-function deviceRankings_(events,images,prices,fastPrices,tiers,metadata,period) {
+function deviceRankings_(events,images,prices,fastPrices,tiers,metadata,period,ultrafastPrices=null) {
   const {models,...window}=period;
   if(!period.period_available)return {...window,total_tokens:0,devices:[]};
   const start=Date.parse(period.from),end=Date.parse(period.window_end),until=Date.parse(period.to);
@@ -523,7 +531,7 @@ function deviceRankings_(events,images,prices,fastPrices,tiers,metadata,period) 
   metadata.forEach((_,id)=>device(id));
   for(const r of events) {
     if(!within(r))continue;
-    const d=device(r[2]),estimate=eventEstimate_(r,prices,fastPrices,tiers);
+    const d=device(r[2]),estimate=eventEstimate_(r,prices,fastPrices,tiers,ultrafastPrices);
     d.total_tokens+=r[11];
     if(estimate.cost===null)d.missing_prices++;
     else {d.cost+=estimate.cost;d.extra_cost+=estimate.extra;}

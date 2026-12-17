@@ -344,6 +344,9 @@ struct DashboardView: View {
                 Text(item.extra_cost.map { String(format: "加速额外估值 $%.2f", $0) } ?? "加速估值待确认")
                     .font(.system(size: 10)).foregroundColor(blue)
             }
+            if let note = item.pricing_note {
+                Text(note).font(.system(size: 9)).foregroundColor(muted)
+            }
             if item.unknown_tier_tokens > 0 {
                 Text("历史记录按 Standard 估算 · \(tokens(item.unknown_tier_tokens)) Tokens")
                     .font(.system(size: 9)).foregroundColor(muted)

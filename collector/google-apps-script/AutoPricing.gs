@@ -5,10 +5,10 @@ const AUTO_PRICE_PREFIX = 'TOKIVUE_AUTO_PRICE_';
 const PRICE_LOG_HEADERS = ['checked_at','status','model','old_prices','new_prices','source','message'];
 
 function parseOfficialPrices_(markdown, tier='Standard') {
-  if(!['Standard','Fast'].includes(tier))throw new Error('Unsupported pricing tier');
+  if(!['Standard','Fast','Ultrafast'].includes(tier))throw new Error('Unsupported pricing tier');
   if (typeof markdown !== 'string' || markdown.length > 2000000) throw new Error('Invalid pricing document');
   const heading = new RegExp('^### '+tier+' pricing data\\s*$','m').exec(markdown);
-  if (!heading) throw new Error('Standard pricing section missing');
+  if (!heading) throw new Error(tier+' pricing section missing');
   const section = markdown.slice(heading.index + heading[0].length).split(/^### /m)[0];
   const lines = section.split(/\r?\n/).filter(l=>l.trim().startsWith('|'));
   const split = l=>l.trim().replace(/^\||\|$/g,'').split('|').map(x=>x.trim());
@@ -38,7 +38,7 @@ function parseOfficialPrices_(markdown, tier='Standard') {
     if (values.slice(0,3).some(v=>v==='')) continue; // Never turn unknown rates into zero.
     if (!excludedCostModel_(model)) result.push([model,...values]);
   }
-  if (result.length<2 || result.length>100) throw new Error('Unexpected model count');
+  if (result.length<1 || result.length>100) throw new Error('Unexpected model count');
   return result;
 }
 
@@ -105,6 +105,7 @@ function updateModelPricesOnce_() {
     const document=response.getContentText();
     const parsed=parseOfficialPrices_(document);
     const fast=parseOfficialPrices_(document,'Fast');
+    const ultrafast=parseOfficialPrices_(document,'Ultrafast');
     lock.waitLock(25000);locked=true;
     if (props.getProperty('TOKIVUE_AUTO_PRICING_ENABLED')!=='true') return;
     ss=SpreadsheetApp.openById(props.getProperty('SPREADSHEET_ID'));
@@ -126,7 +127,7 @@ function updateModelPricesOnce_() {
       return {official,old,decision};
     });
     const additions=plan.filter(p=>p.decision==='add').length;
-    autoPriceLog_(ss,[[now,'CHECK','','','',OFFICIAL_PRICE_SOURCE,'Parsed '+parsed.length+' supported models']]);
+    autoPriceLog_(ss,[[now,'CHECK','','','',OFFICIAL_PRICE_SOURCE,'Parsed Standard '+parsed.length+', Fast '+fast.length+', Ultrafast '+ultrafast.length+' models']]);
     if (additions && layout.formulas) {
       sheet.getRange(layout.rows+2,10,additions,7).insertCells(SpreadsheetApp.Dimension.ROWS);
     } else if (layout.rows+1+additions>sheet.getMaxRows()) {
@@ -154,6 +155,7 @@ function updateModelPricesOnce_() {
       sheet.getRange('B2:G2').setFormulas([layout.formulas.slice(1).map(f=>f.replace(/\$J\$2:\$P\$\d+/g,'$J$2:$P$'+(layout.rows+1+additions)))]);
     }
     syncFastPrices_(ss,fast,props,now);
+    syncTierPrices_(ss,ultrafast,props,now,'Ultrafast');
     SpreadsheetApp.flush();
     props.setProperties(state,false);
     if (log.length) autoPriceLog_(ss,log);
@@ -187,14 +189,18 @@ function disableAutoPricing() {
 }
 
 
-function syncFastPrices_(ss,parsed,props,now) {
-  let sheet=ss.getSheetByName('FastPrices');
-  if(!sheet)sheet=ss.insertSheet('FastPrices');
+function syncFastPrices_(ss,parsed,props,now) { return syncTierPrices_(ss,parsed,props,now,'Fast'); }
+
+function syncTierPrices_(ss,parsed,props,now,tier) {
+  if(!['Fast','Ultrafast'].includes(tier))throw new Error('Unsupported price table');
+  const name=tier+'Prices';
+  let sheet=ss.getSheetByName(name);
+  if(!sheet)sheet=ss.insertSheet(name);
   if(!sheet.getLastRow()){sheet.getRange(1,1,1,7).setValues([PRICE_HEADERS]);sheet.setFrozenRows(1);}
   if(JSON.stringify(sheet.getRange(1,1,1,7).getValues()[0])!==JSON.stringify(PRICE_HEADERS))throw new Error('Unexpected FastPrices headers');
   const count=Math.max(0,sheet.getLastRow()-1),rows=count?sheet.getRange(2,1,count,7).getValues():[],formulas=count?sheet.getRange(2,1,count,7).getFormulas():[];
   const existing=new Map();rows.forEach((r,i)=>{if(!r[0])return;if(existing.has(r[0]))throw new Error('Duplicate Fast model');existing.set(r[0],{row:i+2,values:r,hasFormula:formulas[i].some(Boolean)});});
-  const plan=parsed.map(r=>{const official=[...r,OFFICIAL_PRICE_SOURCE,now],old=existing.get(r[0]);const key=AUTO_PRICE_PREFIX+'FAST_'+r[0];return{official,old,key,decision:old?.hasFormula?'manual':autoPriceDecision_(old?.values||null,props.getProperty(key),official)};});
+  const plan=parsed.map(r=>{const official=[...r,OFFICIAL_PRICE_SOURCE,now],old=existing.get(r[0]);const key=AUTO_PRICE_PREFIX+tier.toUpperCase()+'_'+r[0];return{official,old,key,decision:old?.hasFormula?'manual':autoPriceDecision_(old?.values||null,props.getProperty(key),official)};});
   let next=sheet.getLastRow()+1;const logs=[],state={};
   const required=next+plan.filter(p=>p.decision==='add').length-1;
   if(required>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),required-sheet.getMaxRows());
@@ -204,7 +210,7 @@ function syncFastPrices_(ss,parsed,props,now) {
       const row=old?old.row:next++;sheet.getRange(row,1,1,7).setValues([official]);sheet.getRange(row,2,1,4).setNumberFormat('0.0000');sheet.getRange(row,7).setNumberFormat('yyyy-mm-dd');
     }
     if(decision!=='manual')state[key]=JSON.stringify(official.slice(1,6));
-    if(['add','update','manual'].includes(decision))logs.push([now,decision.toUpperCase(),official[0],old?JSON.stringify(old.values.slice(1,5)):'',JSON.stringify(official.slice(1,5)),OFFICIAL_PRICE_SOURCE,'Fast tier']);
+    if(['add','update','manual'].includes(decision))logs.push([now,decision.toUpperCase(),official[0],old?JSON.stringify(old.values.slice(1,5)):'',JSON.stringify(official.slice(1,5)),OFFICIAL_PRICE_SOURCE,tier+' tier']);
   }
   SpreadsheetApp.flush();props.setProperties(state,false);if(logs.length)autoPriceLog_(ss,logs);
 }

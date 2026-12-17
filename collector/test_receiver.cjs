@@ -290,3 +290,15 @@ context.refreshOverview_=previousRefresh;context.LockService.getScriptLock=previ
 assert.equal(send({...body,events:[{...event,input_tokens:-1}]}).detail,'invalid token count');
 assert.equal(send({...body,secret:'wrong'}).detail,undefined);
 console.log('Read-only polling avoids upload locks; diagnostics require authentication.');
+
+// Current cloud rates replace the legacy model allowlist, never guess a missing tier.
+const futureRow=[...baseRow];futureRow[5]='gpt-99-astra';
+const futureStandard=new Map([['gpt-99-astra',['gpt-99-astra',8,.4,40,10]]]);
+const futureUltra=new Map([['gpt-99-astra',['gpt-99-astra',32,1.6,160,40]]]);
+const futureTier=new Map([[futureRow[0],'ultrafast']]);
+assert.ok(Math.abs(context.eventEstimate_(futureRow,futureStandard,new Map(),futureTier,futureUltra).cost-36.64)<1e-10);
+const missingUltra=context.eventEstimate_(futureRow,futureStandard,new Map(),futureTier,new Map());
+assert.equal(missingUltra.cost,null);assert.equal(missingUltra.unknown,false);assert.match(missingUltra.reason,/Ultrafast/);
+const missingRank=context.modelRankings_([futureRow],futureStandard,new Map(),futureTier,new Date('2026-11-18T12:00:00Z'),rankQuota,new Map());
+assert.equal(missingRank.models[0].unknown_tier_tokens,0);assert.match(missingRank.models[0].pricing_note,/Ultrafast/);
+console.log('Published Ultrafast prices support future models; missing tier pricing is not historical Standard.');

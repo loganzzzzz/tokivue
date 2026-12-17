@@ -11,6 +11,7 @@ public struct SheetsDashboard: Codable, Equatable, Sendable {
         public let fast_tokens: Int64
         public let ultrafast_tokens: Int64
         public let unknown_tier_tokens: Int64
+        public var pricing_note: String? = nil
         public let excluded: Bool
     }
     public struct ModelRankings: Codable, Equatable, Sendable {

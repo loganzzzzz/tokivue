@@ -30,7 +30,7 @@ Tokivue 将本地用量采集器、Google Sheets 汇总接收端和 macOS 原生
 
 ## 0.5 新功能
 
-- **自动检查官网价格**：云端约每 6 小时检查 Standard/Fast 价格，加入新模型并记录变更，保护手动改价。
+- **自动检查官网价格**：云端约每 6 小时检查 Standard/Fast/Ultrafast 价格，加入新模型并记录变更，保护手动改价。
 - **当前周期设备排行**：按设备汇总本周期 Tokens、占比和估值，标记本机；重复日志归首次上传设备，生图输出估值计入金额但不计入 Tokens。设备名相同仍按设备 ID 区分。
 - **当前周期模型排行**：跟随账号当前周额度重置周期，跨设备去重，按总 Tokens 排序，展示模型占比与估值。
 - **Fast 额外估值**：读取可确认的日志档位，显示加速 Tokens 与相对 Standard 的额外金额；历史记录按 Standard 估算，不补录历史 Fast。
@@ -124,7 +124,13 @@ Luna 与自动审核保留 Tokens，但默认排除美元估值。价格基准�
 
 注意列顺序为 **输入、缓存读取、输出、缓存写入**。B、C、D 必须是非负数值；有缓存写入用量时 E 也必须有效。不要在单元格中填入 `$2/M` 之类的文本；填数字 `2`，再按需要设置数字格式。空白表示未知，明确填 `0` 则按零成本处理，不能用零掩盖未知价格。
 
-`collector/pricing-reference.json` 是带核实日期的参考记录，**修改该文件不会自动同步 Sheets**。本机 `config.json` 的 `prices_per_million` 字段也不参与当前 Sheets 看板计价。0.4 起可按下方升级说明启用官方 Standard/Fast 价格自动检查；未启用时仍由使用者手动维护。
+`collector/pricing-reference.json` 是带核实日期的参考记录，**修改该文件不会自动同步 Sheets**。本机 `config.json` 的 `prices_per_million` 字段也不参与当前 Sheets 看板计价。0.4 起可启用 Standard/Fast 自动检查，0.5.1 增加 Ultrafast；未启用时仍由使用者手动维护。
+
+**0.5.1 自动发现规则：** 每约 6 小时读取官方价格页，将精确模型 ID 和通过校验的短上下文单价写入 `Prices`、`FastPrices`、`UltrafastPrices`，不需要为新版本模型增加白名单。升级云端后运行一次 `autoUpdateModelPrices()` 初始化，既有触发器和 Windows 采集器无需重装。手动修改的单价保留，获取失败保留原表并记录错误。
+
+截至 2026-12-17，GPT-6.3 Astra 的 Standard/Fast 已公布并可自动计价；[官方模型说明](https://developers.openai.com/api/docs/models/gpt-6.3-astra)写明不支持 Ultrafast。如果日志仍记录该档位，Tokens 会计入统计，金额保持未知，排行榜说明具体缺价档位，不混入“历史记录按 Standard 估算”。自动更新不能推断未公布的价格或服务端实际结算档位。
+
+Ultrafast 自动表启用后替代旧版写在代码中的模型倍率，与另外两档一样按当前表价重算历史估值，不提供促销价格的历史分段结算。Luna、自动审核继续排除估值。
 
 ### GPT‑6.2 Astra / Sol 价格更新（2026-11-18）
 
